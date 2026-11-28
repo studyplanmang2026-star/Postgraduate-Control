@@ -1,4 +1,4 @@
-// منظومة كنترول الدراسات العليا V2.1
+// منظومة كنترول الدراسات العليا V2.2
 // الدخول بحساب Google، المزامنة مع Cloud Firestore، تعدد الكنترولات، والصلاحيات لكل كنترول.
 // يعتمد على الجسر window.__ctl الذي يعرّفه index.html للوصول إلى rows و settings ودوال العرض.
 import { firebaseConfig } from './firebase-config.js';
