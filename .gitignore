@@ -1,1 +1,23 @@
+# Never commit student data or exported reports
+*.xlsx
+*.xls
+*.csv
+*.docx
+*.doc
+*.zip
+*.json
+!firebase.json
+!.firebaserc
+
+# Firebase / tooling
+.firebase/
+*-debug.log
+node_modules/
+.env*
+serviceAccount*.json
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
 
