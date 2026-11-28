@@ -1,0 +1,104 @@
+rules_version = '2';
+
+// Postgraduate Control V2.0 - Firestore security rules
+// Roles: admin | gradstaff | control | reviewer
+// Accounts not listed in /users (or inactive) cannot read or write anything.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function profilePath() { return /databases/$(database)/documents/users/$(myEmail()); }
+    function role() {
+      return signedIn() && exists(profilePath()) && get(profilePath()).data.get('active', true) == true
+        ? get(profilePath()).data.role
+        : 'none';
+    }
+    function isAny(roles) { return role() in roles; }
+    function isMember() { return isAny(['admin', 'gradstaff', 'control', 'reviewer']); }
+
+    // Every write carries the writer's email and the server time
+    function stamped() {
+      return request.resource.data.updatedBy == myEmail()
+        && request.resource.data.updatedAt == request.time;
+    }
+    function shortText(v, max) { return v is string && v.size() <= max; }
+    function validScore(s) {
+      return s is string && (s == '' || s == 'غ' || s.matches('^(100|[0-9]{1,2}([.][0-9]{1,4})?)$'));
+    }
+    function validRow(d) {
+      return d.keys().hasOnly(['id', 'name', 'dept', 'course', 'score', 'ord', 'updatedBy', 'updatedAt'])
+        && d.keys().hasAll(['name', 'dept', 'course', 'score', 'ord'])
+        && shortText(d.get('id', ''), 50)
+        && shortText(d.name, 200) && d.name.size() > 0
+        && shortText(d.dept, 200) && d.dept.size() > 0
+        && shortText(d.course, 200) && d.course.size() > 0
+        && validScore(d.score)
+        && d.ord is number;
+    }
+
+    // Users and roles (document ID = lowercase email)
+    match /users/{userEmail} {
+      allow read: if signedIn() && (userEmail == myEmail() || isAny(['admin']));
+      allow create, update: if isAny(['admin'])
+        && userEmail != myEmail()
+        && userEmail == userEmail.lower()
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'active', 'updatedBy', 'updatedAt'])
+        && request.resource.data.email == userEmail
+        && request.resource.data.role in ['admin', 'gradstaff', 'control', 'reviewer']
+        && request.resource.data.active is bool
+        && shortText(request.resource.data.get('name', ''), 120)
+        && stamped();
+      allow delete: if isAny(['admin']) && userEmail != myEmail();
+    }
+
+    // Course registrations (one document per student/course)
+    match /rows/{rowId} {
+      allow read: if isMember();
+
+      allow create: if validRow(request.resource.data) && stamped() && (
+        isAny(['admin'])
+        || (isAny(['gradstaff']) && request.resource.data.score == '')
+      );
+
+      allow update: if validRow(request.resource.data) && stamped() && (
+        isAny(['admin'])
+        || (isAny(['gradstaff']) && request.resource.data.score == resource.data.score)
+        || (isAny(['control'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'updatedBy', 'updatedAt']))
+      );
+
+      allow delete: if isAny(['admin', 'gradstaff']);
+    }
+
+    // Report header/footer settings
+    match /meta/settings {
+      allow read: if isMember();
+      allow create, update: if isAny(['admin', 'gradstaff']) && stamped()
+        && request.resource.data.keys().hasOnly(['institute', 'degree', 'semester', 'year', 'members',
+                                                 'head', 'vice', 'dean', 'order', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Audit log: append-only
+    match /audit/{entryId} {
+      allow read: if isAny(['admin']);
+      allow create: if isAny(['admin', 'gradstaff', 'control'])
+        && request.resource.data.by == myEmail()
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['action', 'rowId', 'name', 'course', 'from', 'to', 'count', 'detail', 'by', 'at'])
+        && shortText(request.resource.data.action, 20);
+      allow update, delete: if false;
+    }
+
+    // Everything else is closed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
