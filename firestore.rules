@@ -1,7 +1,14 @@
 rules_version = '2';
 
-// Postgraduate Control V2.0 - Firestore security rules
-// Roles: admin | gradstaff | control | reviewer
+// Postgraduate Control V2.1 - Firestore security rules (multiple controls)
+//
+// /users/{email}            role: 'admin' (system admin, all controls) or 'member'
+//                           controls: { <controlId>: 'gradstaff' | 'control' | 'reviewer' }
+// /controls/{cid}           one document per control (name)
+// /controls/{cid}/rows      course registrations of that control only
+// /controls/{cid}/meta/settings   report header/footer of that control
+// /controls/{cid}/audit     append-only audit log of that control
+//
 // Accounts not listed in /users (or inactive) cannot read or write anything.
 
 service cloud.firestore {
@@ -14,13 +21,19 @@ service cloud.firestore {
     }
     function myEmail() { return request.auth.token.email.lower(); }
     function profilePath() { return /databases/$(database)/documents/users/$(myEmail()); }
-    function role() {
-      return signedIn() && exists(profilePath()) && get(profilePath()).data.get('active', true) == true
-        ? get(profilePath()).data.role
-        : 'none';
+    function profile() { return get(profilePath()).data; }
+    function activeUser() {
+      return signedIn() && exists(profilePath()) && profile().get('active', true) == true;
     }
-    function isAny(roles) { return role() in roles; }
-    function isMember() { return isAny(['admin', 'gradstaff', 'control', 'reviewer']); }
+    function isAdmin() { return activeUser() && profile().get('role', '') == 'admin'; }
+    // Role of the signed-in user inside one control
+    function ctlRole(cid) {
+      return !activeUser() ? 'none'
+        : profile().get('role', '') == 'admin' ? 'admin'
+        : profile().get('controls', {}).get(cid, 'none');
+    }
+    function can(cid, roles) { return ctlRole(cid) in roles; }
+    function isMember(cid) { return can(cid, ['admin', 'gradstaff', 'control', 'reviewer']); }
 
     // Every write carries the writer's email and the server time
     function stamped() {
@@ -42,58 +55,68 @@ service cloud.firestore {
         && d.ord is number;
     }
 
-    // Users and roles (document ID = lowercase email)
+    // Users and roles (document ID = lowercase email). Managed by system admins only.
     match /users/{userEmail} {
-      allow read: if signedIn() && (userEmail == myEmail() || isAny(['admin']));
-      allow create, update: if isAny(['admin'])
+      allow read: if signedIn() && (userEmail == myEmail() || isAdmin());
+      allow create, update: if isAdmin()
         && userEmail != myEmail()
         && userEmail == userEmail.lower()
-        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'active', 'updatedBy', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'active', 'controls', 'updatedBy', 'updatedAt'])
         && request.resource.data.email == userEmail
-        && request.resource.data.role in ['admin', 'gradstaff', 'control', 'reviewer']
+        && request.resource.data.role in ['admin', 'member']
         && request.resource.data.active is bool
+        && request.resource.data.get('controls', {}) is map
+        && request.resource.data.get('controls', {}).size() <= 100
         && shortText(request.resource.data.get('name', ''), 120)
         && stamped();
-      allow delete: if isAny(['admin']) && userEmail != myEmail();
+      allow delete: if isAdmin() && userEmail != myEmail();
     }
 
-    // Course registrations (one document per student/course)
-    match /rows/{rowId} {
-      allow read: if isMember();
+    match /controls/{cid} {
+      allow read: if isMember(cid);
+      allow create, update: if isAdmin() && stamped()
+        && request.resource.data.keys().hasOnly(['name', 'updatedBy', 'updatedAt'])
+        && shortText(request.resource.data.name, 120) && request.resource.data.name.size() > 0;
+      allow delete: if isAdmin();
 
-      allow create: if validRow(request.resource.data) && stamped() && (
-        isAny(['admin'])
-        || (isAny(['gradstaff']) && request.resource.data.score == '')
-      );
+      // Course registrations of this control (one document per student/course)
+      match /rows/{rowId} {
+        allow read: if isMember(cid);
 
-      allow update: if validRow(request.resource.data) && stamped() && (
-        isAny(['admin'])
-        || (isAny(['gradstaff']) && request.resource.data.score == resource.data.score)
-        || (isAny(['control'])
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'updatedBy', 'updatedAt']))
-      );
+        allow create: if validRow(request.resource.data) && stamped() && (
+          can(cid, ['admin'])
+          || (can(cid, ['gradstaff']) && request.resource.data.score == '')
+        );
 
-      allow delete: if isAny(['admin', 'gradstaff']);
-    }
+        allow update: if validRow(request.resource.data) && stamped() && (
+          can(cid, ['admin'])
+          || (can(cid, ['gradstaff']) && request.resource.data.score == resource.data.score)
+          || (can(cid, ['control'])
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'updatedBy', 'updatedAt']))
+        );
 
-    // Report header/footer settings
-    match /meta/settings {
-      allow read: if isMember();
-      allow create, update: if isAny(['admin', 'gradstaff']) && stamped()
-        && request.resource.data.keys().hasOnly(['institute', 'degree', 'semester', 'year', 'members',
-                                                 'head', 'vice', 'dean', 'order', 'updatedBy', 'updatedAt']);
-      allow delete: if false;
-    }
+        allow delete: if can(cid, ['admin', 'gradstaff']);
+      }
 
-    // Audit log: append-only
-    match /audit/{entryId} {
-      allow read: if isAny(['admin']);
-      allow create: if isAny(['admin', 'gradstaff', 'control'])
-        && request.resource.data.by == myEmail()
-        && request.resource.data.at == request.time
-        && request.resource.data.keys().hasOnly(['action', 'rowId', 'name', 'course', 'from', 'to', 'count', 'detail', 'by', 'at'])
-        && shortText(request.resource.data.action, 20);
-      allow update, delete: if false;
+      // Report header/footer settings of this control
+      match /meta/settings {
+        allow read: if isMember(cid);
+        allow create, update: if can(cid, ['admin', 'gradstaff']) && stamped()
+          && request.resource.data.keys().hasOnly(['institute', 'degree', 'semester', 'year', 'members',
+                                                   'head', 'vice', 'dean', 'order', 'updatedBy', 'updatedAt']);
+        allow delete: if isAdmin();
+      }
+
+      // Audit log of this control: append-only
+      match /audit/{entryId} {
+        allow read: if can(cid, ['admin']);
+        allow create: if can(cid, ['admin', 'gradstaff', 'control'])
+          && request.resource.data.by == myEmail()
+          && request.resource.data.at == request.time
+          && request.resource.data.keys().hasOnly(['action', 'rowId', 'name', 'course', 'from', 'to', 'count', 'detail', 'by', 'at'])
+          && shortText(request.resource.data.action, 20);
+        allow update, delete: if false;
+      }
     }
 
     // Everything else is closed
