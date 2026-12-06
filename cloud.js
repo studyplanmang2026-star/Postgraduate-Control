@@ -795,6 +795,27 @@ function bindUI() {
     fb.signOut(auth);
   };
   $('controlSelect').onchange = e => selectControl(e.target.value);
+  // أزرار أسفل سجل الرصد: استيراد ملف Excel وحذف البيانات المستوردة
+  $('entryImport').onclick = () => {
+    if (!perms.import) { C.msg('لا تملك صلاحية الاستيراد في هذه المرحلة.'); return; }
+    $('importFile').click();
+  };
+  $('entryClear').onclick = () => {
+    if (!perms.deleteRows) { C.msg('لا تملك صلاحية حذف البيانات في هذه المرحلة.'); return; }
+    const n = C.rows.length;
+    if (!n) { C.msg('لا توجد بيانات لحذفها في هذا الكنترول.'); return; }
+    const students = new Set(C.rows.map(r => r.dept + '\u0001' + r.name)).size;
+    const scored = C.rows.filter(r => r.score !== '').length;
+    const c = current();
+    if (!confirm('سيتم حذف جميع البيانات المستوردة من «' + label(c) + '»:\n• ' + n + ' تسجيل لـ ' + students + ' طالب'
+      + (scored ? '\n• منها ' + scored + ' درجة مرصودة ستُحذف أيضًا' : '')
+      + '\n\nهل حفظت نسخة احتياطية JSON من تبويب «الاستيراد والنسخ الاحتياطي»؟ متابعة الحذف؟')) return;
+    if (scored && !confirm('تأكيد أخير: حذف ' + n + ' تسجيل بما فيها ' + scored + ' درجة مرصودة؟ لا يمكن التراجع إلا من النسخة الاحتياطية.')) return;
+    C.rows = [];
+    cloudSave();
+    C.render();
+    C.msg('تم حذف ' + n + ' تسجيل من الكنترول. يمكنك الآن استيراد ملف Excel جديد.');
+  };
   $('lockBtn').onclick = () => setLocked(true);
   $('unlockBtn').onclick = () => setLocked(false);
 
