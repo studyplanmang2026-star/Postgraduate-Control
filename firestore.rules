@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Postgraduate Control V2.4 - Firestore security rules (multiple controls)
+// Postgraduate Control V2.5 - Firestore security rules (multiple controls)
 //
 // /users/{email}            role: 'admin' (system admin, all controls) or 'member'
 //                           controls: { <controlId>: 'chief' | 'gradstaff' | 'control' | 'reviewer' }
@@ -96,7 +96,9 @@ service cloud.firestore {
     }
 
     match /controls/{cid} {
-      allow read: if isMember(cid);
+      // control names and phases are visible to every active user (no student data);
+      // the app only lists the controls a user is assigned to
+      allow read: if activeUser();
       allow create: if isAdmin() && stamped()
         && request.resource.data.keys().hasOnly(['name', 'semester', 'year', 'graded', 'locked', 'lockedBy', 'lockedAt', 'updatedBy', 'updatedAt'])
         && shortText(request.resource.data.name, 120) && request.resource.data.name.size() > 0;
@@ -142,7 +144,9 @@ service cloud.firestore {
 
       // Report header/footer settings of this control
       match /meta/settings {
-        allow read: if isMember(cid);
+        // report header/footer (committee names): readable by every active user so the demo
+        // control can copy them; student data stays restricted to members
+        allow read: if activeUser();
         allow create, update: if !locked(cid) && can(cid, ['admin', 'chief', 'gradstaff']) && stamped()
           && request.resource.data.keys().hasOnly(['institute', 'degree', 'semester', 'year', 'members',
                                                    'head', 'vice', 'dean', 'order', 'updatedBy', 'updatedAt']);

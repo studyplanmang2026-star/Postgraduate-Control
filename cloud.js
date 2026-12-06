@@ -45,6 +45,44 @@ const DECREE_CONTROLS = [
 ];
 const DECREE_SEMESTER = 'الفصل الخريفي', DECREE_YEAR = '2026/2027';
 
+// كنترول تجريبي للتدريب وشرح المخرجات — أسماء الطلاب وهمية بالكامل (مولّدة بخلط أجزاء أسماء، ولا تطابق أي طالب حقيقي)،
+// والأقسام وأسماء المقررات من بيان طلاب حقيقي للمعهد.
+const DEMO_NAME = 'كنترول تجريبي';
+// [رقم الطالب، الاسم، القسم، المقررات، الدرجات]
+const DEMO_STUDENTS = [
+  ["2026101","الهام عبد الحميد عمر حماده","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["التخطيط الاستراتيجى","إدارة الكوارث البيئية","معايير المحاسبة المالية"],["91","35","47"]],
+  ["2026102","محمود فتحى سليم أبو السعود","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["تحليل القوائم المالية","التخلص من النفايات ومجالجتها","معايير المحاسبة المالية","تلوث البيئة واثره علي الصحة العامة"],["50","68","96","69"]],
+  ["2026103","منال عبد الحميد سعيد بورويص","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["معايير المحاسبة المالية","التخلص من النفايات ومجالجتها","إدارة الكوارث البيئية","تلوث البيئة واثره علي الصحة العامة"],["94","87","63","70"]],
+  ["2026104","غادة إبراهيم مكاوي امام","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["تلوث البيئة واثره علي الصحة العامة","معايير المحاسبة المالية","التخطيط الاستراتيجى"],["78","69","59"]],
+  ["2026105","علاء حسن متولي عمارة","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["معايير المحاسبة المالية","تحليل القوائم المالية","التخلص من النفايات ومجالجتها","التخطيط الاستراتيجى"],["51","82","66","94"]],
+  ["2026106","علاء عبدالرحمن جمعه بورويص","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["تلوث البيئة واثره علي الصحة العامة","إدارة الكوارث البيئية","تحليل القوائم المالية","التخطيط الاستراتيجى"],["83","89","90","53"]],
+  ["2026107","غادة محمد عبدالرازق حماده","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["إدارة الكوارث البيئية","تلوث البيئة واثره علي الصحة العامة","التخلص من النفايات ومجالجتها","معايير المحاسبة المالية"],["84","86","94","65"]],
+  ["2026108","غادة أحمد فؤاد الشناوي","قسم التنمية المتواصلة للبيئة وإدارة مشروعاتها",["تحليل القوائم المالية","تلوث البيئة واثره علي الصحة العامة","معايير المحاسبة المالية"],["61","85","48"]],
+  ["2026109","مروة عبدالرحمن على الخولى","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["الكساء الاخضر","إدارة الموارد المائية","المراجعة والتقويم البيئي للمشروعات","النبات ككاشف بيئي"],["93","62","88","94"]],
+  ["2026110","عمر نبيل سيد خربوش","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["تكنولوجيا تدوير المخلفات البيئية","النبات ككاشف بيئي","المراجعة والتقويم البيئي للمشروعات","الكساء الاخضر"],["67","88","62","72"]],
+  ["2026111","عبدالرحمن سعيد شريف مكاوي","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["إدارة الموارد المائية","تكنولوجيا تدوير المخلفات البيئية","الكساء الاخضر","النبات ككاشف بيئي"],["78","83","87","60"]],
+  ["2026112","مروة فتحى ناصر حماده","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["النبات ككاشف بيئي","الكساء الاخضر","تكنولوجيا تدوير المخلفات البيئية","المراجعة والتقويم البيئي للمشروعات"],["63","85","66","61"]],
+  ["2026113","عمر عبدالرحمن عويس علي","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["النبات ككاشف بيئي","تقويم النظم والتوازن البيئى","الكساء الاخضر"],["56","85","83"]],
+  ["2026114","يحيى امحمد عثمان عمارة","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["النبات ككاشف بيئي","المراجعة والتقويم البيئي للمشروعات","الكساء الاخضر","تقويم النظم والتوازن البيئى"],["70","97","62","58"]],
+  ["2026115","نزار محمد جمعه عبدالغفار","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["المراجعة والتقويم البيئي للمشروعات","النبات ككاشف بيئي","إدارة الموارد المائية","تكنولوجيا تدوير المخلفات البيئية"],["64","73","91","95"]],
+  ["2026116","نزار عبدالرحمن حنفي حسن","قسم تقويم الموارد الطبيعية والتخطيط لتنميتها",["إدارة الموارد المائية","تقويم النظم والتوازن البيئى","الكساء الاخضر"],["88","57","87"]],
+  ["2026117","محمود نبيل جمعه عبد العال","قسم مسوح الموارد الطبيعية فى النظم البيئية",["إدارة الموارد المائية","الفلزات الثقيلة فى البيئة","التخفيف من الكوارث البيئية"],["85","87","83"]],
+  ["2026118","احمد نبيل سيد علي","قسم مسوح الموارد الطبيعية فى النظم البيئية",["إدارة الموارد المائية","الفلزات الثقيلة فى البيئة","التخفيف من الكوارث البيئية","القياسات والمؤشرات البيئية"],["74","82","84","69"]],
+  ["2026119","محمود هشام مليجى موسى","قسم مسوح الموارد الطبيعية فى النظم البيئية",["منتجات بيئية","إدارة الموارد المائية","موارد الطاقة المتجددة","القياسات والمؤشرات البيئية"],["99","95","77","70"]],
+  ["2026120","محمود حسن فراج عمارة","قسم مسوح الموارد الطبيعية فى النظم البيئية",["التخفيف من الكوارث البيئية","الفلزات الثقيلة فى البيئة","القياسات والمؤشرات البيئية","منتجات بيئية"],["غ","99","62","37"]],
+  ["2026121","محمود عاطف عمر جاويش","قسم مسوح الموارد الطبيعية فى النظم البيئية",["إدارة الموارد المائية","موارد الطاقة المتجددة","منتجات بيئية","القياسات والمؤشرات البيئية"],["60","88","61","72"]],
+  ["2026122","أحمد امحمد عبدالرازق البسيونى","قسم مسوح الموارد الطبيعية فى النظم البيئية",["التخفيف من الكوارث البيئية","موارد الطاقة المتجددة","الفلزات الثقيلة فى البيئة"],["74","71","85"]],
+  ["2026123","أحمد محمود على امام","قسم مسوح الموارد الطبيعية فى النظم البيئية",["القياسات والمؤشرات البيئية","التخفيف من الكوارث البيئية","الفلزات الثقيلة فى البيئة","إدارة الموارد المائية"],["87","45","94","73"]],
+  ["2026124","علاء هشام فراج مدخلى","قسم مسوح الموارد الطبيعية فى النظم البيئية",["إدارة الموارد المائية","موارد الطاقة المتجددة","القياسات والمؤشرات البيئية"],["81","88","60"]]
+];
+const DEMO_SETTINGS = {
+  degree: 'درجة الماجستير',
+  head: 'د/ رئيس الكنترول (تجريبي)',
+  members: ['د/ عضو الكنترول الأول (تجريبي)', 'د/ عضو الكنترول الثاني (تجريبي)', 'د/ عضو الكنترول الثالث (تجريبي)'].join('\n')
+};
+const demoRows = () => DEMO_STUDENTS.flatMap(([id, name, dept, courses, scores]) =>
+  courses.map((course, i) => ({ id, name, dept, course, score: scores[i] })));
+
 const C = window.__ctl;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -208,6 +246,7 @@ function listenControls() {
 
 function setControls(list) {
   controls = list.sort((a, b) => label(a).localeCompare(label(b), 'ar'));
+  copySources = null;
   const sel = $('controlSelect');
   sel.innerHTML = controls.map(c => `<option value="${esc(c.id)}">${esc(label(c))}</option>`).join('')
     || '<option value="">لا يوجد كنترول</option>';
@@ -268,6 +307,7 @@ function refreshPerms() {
   perms = p;
   applyRoleUI();
   drawStatus();
+  drawDemoPanel();
 }
 
 function updateControlTitle() {
@@ -626,16 +666,31 @@ window.beforeImport = next => {
 
 // ملف Excel فارغ: شيت واحد اسمه Base بالأعمدة الخمسة
 function downloadTemplate() {
+  const c = current();
+  const name = 'نموذج استيراد الطلاب' + (c ? ' - ' + c.name.replace(/^كنترول\s+/, '') : '') + '.xlsx';
+  window.download(name.replace(/[\\/:*?"<>|]/g, '-'), buildXlsx(5, [], 30), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+// كشفا الكنترول التجريبي: بدون درجات (4 أعمدة) وبالدرجات (5 أعمدة)
+function downloadDemo(cols) {
+  const rows = demoRows().map(r => [r.id, r.name, r.dept, r.course, r.score].slice(0, cols));
+  const name = cols === 5 ? 'كنترول تجريبي - كشف الطلاب بالدرجات.xlsx' : 'كنترول تجريبي - كشف الطلاب بدون درجات.xlsx';
+  window.download(name, buildXlsx(cols, rows, 0), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+// يبني ملف XLSX فيه شيت واحد اسمه Base: صف العناوين ثم البيانات ثم صفوف فارغة بحدود
+function buildXlsx(cols, data, blankRows) {
   const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const heads = ['رقم الطالب', 'اسم الطالب', 'القسم', 'المقرر', 'الدرجة'];
-  const widths = [14, 34, 40, 36, 10];
+  const heads = ['رقم الطالب', 'اسم الطالب', 'القسم', 'المقرر', 'الدرجة'].slice(0, cols);
+  const widths = [14, 34, 46, 40, 10].slice(0, cols);
   const S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const P = 'http://schemas.openxmlformats.org/package/2006/relationships';
   const decl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   const col = i => String.fromCharCode(65 + i);
   const headCells = heads.map((h, i) => `<c r="${col(i)}1" t="inlineStr" s="1"><is><t>${xe(h)}</t></is></c>`).join('');
-  const bodyRows = Array.from({ length: 30 }, (_, k) => `<row r="${k + 2}">${heads.map((_, i) => `<c r="${col(i)}${k + 2}" s="2"/>`).join('')}</row>`).join('');
+  const dataRows = data.map((r, k) => `<row r="${k + 2}">${r.map((v, i) => `<c r="${col(i)}${k + 2}" t="inlineStr" s="2"><is><t>${xe(v)}</t></is></c>`).join('')}</row>`).join('');
+  const bodyRows = dataRows + Array.from({ length: blankRows }, (_, j) => { const k = data.length + j; return `<row r="${k + 2}">${heads.map((_, i) => `<c r="${col(i)}${k + 2}" s="2"/>`).join('')}</row>`; }).join('');
   const files = {
     '[Content_Types].xml': `${decl}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
     '_rels/.rels': `${decl}<Relationships xmlns="${P}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
@@ -644,9 +699,48 @@ function downloadTemplate() {
     'xl/styles.xml': `${decl}<styleSheet xmlns="${S}"><fonts count="2"><font><sz val="12"/><name val="Arial"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B1D3F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF9AA7B4"/></left><right style="thin"><color rgb="FF9AA7B4"/></right><top style="thin"><color rgb="FF9AA7B4"/></top><bottom style="thin"><color rgb="FF9AA7B4"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs></styleSheet>`,
     'xl/worksheets/sheet1.xml': `${decl}<worksheet xmlns="${S}" xmlns:r="${R}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData><row r="1" ht="24" customHeight="1">${headCells}</row>${bodyRows}</sheetData></worksheet>`
   };
-  const c = current();
-  const name = 'نموذج استيراد الطلاب' + (c ? ' - ' + c.name.replace(/^كنترول\s+/, '') : '') + '.xlsx';
-  window.download(name.replace(/[\\/:*?"<>|]/g, '-'), window.zip(files), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return window.zip(files);
+}
+
+// ---------- لوحة الكنترول التجريبي ----------
+const isDemo = c => !!c && c.name === DEMO_NAME;
+let copySources = null;
+async function loadCopySources() {
+  const sel = $('demoCopyFrom');
+  try {
+    const snap = await fb.getDocs(fb.collection(db, 'controls'));
+    const list = [];
+    snap.forEach(d => { const c = controlFromDoc(d); if (!isDemo(c)) list.push(c); });
+    list.sort((a, b) => label(a).localeCompare(label(b), 'ar'));
+    copySources = list;
+    sel.innerHTML = list.length ? list.map(c => `<option value="${esc(c.id)}">${esc(label(c))}</option>`).join('') : '<option value="">لا توجد كنترولات أخرى</option>';
+  } catch (e) {
+    console.error(e);
+    sel.innerHTML = '<option value="">تعذر تحميل قائمة الكنترولات</option>';
+  }
+}
+function drawDemoPanel() {
+  const c = current(), show = isDemo(c);
+  $('demoPanel').classList.toggle('hidden', !show);
+  if (show && !copySources && db) loadCopySources();
+}
+async function copySettingsFrom(srcId) {
+  if (!srcId) return;
+  if (!perms.settings) { C.msg('استيراد إعدادات الكشف يحتاج صلاحية تعديل بيانات الكشف في الكنترول التجريبي.'); return; }
+  const src = (copySources || []).find(c => c.id === srcId);
+  try {
+    const snap = await fb.getDoc(fb.doc(db, 'controls', srcId, 'meta', 'settings'));
+    const d = snap.exists() ? snap.data() : {};
+    const keys = ['institute', 'degree', 'members', 'head', 'vice', 'dean', 'order'];
+    const picked = {};
+    for (const k of keys) if (typeof d[k] === 'string') picked[k] = d[k];
+    if (!Object.keys(picked).length) { C.msg('لا توجد إعدادات كشف محفوظة في «' + (src ? label(src) : srcId) + '».'); return; }
+    if (!confirm('استبدال بيانات رأس وتذييل الكشف في الكنترول التجريبي ببيانات «' + (src ? label(src) : '') + '»؟\n(الفصل الدراسي والعام الجامعي يبقيان كما في الكنترول التجريبي)')) return;
+    C.settings = { ...C.settings, ...picked };
+    C.setFields();
+    cloudSave();
+    C.msg('تم استيراد إعدادات الكشف من «' + (src ? label(src) : '') + '»: ' + Object.keys(picked).length + ' بيانات. راجعها في تبويب «إعدادات الكشف».');
+  } catch (e) { adminError(e); }
 }
 
 // ---------- إدارة الكنترولات والقوائم والمستخدمين (مدير النظام) ----------
@@ -704,6 +798,7 @@ function drawControlsAdmin() {
     <td>${esc(c.name)}${c.id === cid ? ' <small class="muted">(المفتوح حاليًا)</small>' : ''}</td><td>${esc(c.semester || '—')}</td><td>${esc(c.year || '—')}</td><td>${stageLabel(c)}</td>
     <td><button data-ctl-open="${esc(c.id)}">فتح</button> <button data-ctl-edit="${esc(c.id)}">تعديل</button> <button class="danger" data-ctl-del="${esc(c.id)}">حذف</button></td></tr>`).join('')
     || '<tr><td colspan="5">لا يوجد أي كنترول. أضف الكنترول الأول من النموذج أعلاه، أو أنشئ كنترولات قرار التشكيل.</td></tr>';
+  $('seedDemo').classList.toggle('hidden', controls.some(c => c.name === DEMO_NAME));
   const missing = DECREE_CONTROLS.filter(d => !controls.some(c => c.name === d.name && c.semester === DECREE_SEMESTER && c.year === DECREE_YEAR));
   $('seedControls').classList.toggle('hidden', !missing.length);
   $('seedControls').textContent = 'إنشاء كنترولات قرار التشكيل (' + missing.length + ') — ' + DECREE_SEMESTER + ' ' + DECREE_YEAR;
@@ -905,6 +1000,21 @@ function bindUI() {
       C.msg('تم إنشاء ' + missing.length + ' كنترول. عيّن المستخدمين وصلاحياتهم في كل كنترول من الجدول أدناه.');
     } catch (err) { adminError(err); }
   };
+  $('seedDemo').onclick = async () => {
+    if (controls.some(c => c.name === DEMO_NAME)) return;
+    if (!confirm('سيتم إنشاء «' + DEMO_NAME + ' – ' + DECREE_SEMESTER + ' – ' + DECREE_YEAR + '» فارغًا للتدريب.\n'
+      + 'بداخله تجد كشفين جاهزين للتنزيل ببيانات وهمية (' + DEMO_STUDENTS.length + ' طالبًا، ' + demoRows().length + ' تسجيلًا): بدون درجات وبالدرجات،\n'
+      + 'ويمكن استيراد إعدادات الكشف من أي كنترول موجود.\n\nعيّن المتدربين فيه من جدول المستخدمين. متابعة؟')) return;
+    try {
+      const id = await createControl({ name: DEMO_NAME, semester: DECREE_SEMESTER, year: DECREE_YEAR, ...DEMO_SETTINGS });
+      selectControl(id);
+      $('nav').querySelector('[data-tab="entry"]').click();
+      C.msg('تم إنشاء «' + DEMO_NAME + '» وفتحه. ابدأ من لوحة التدريب أعلى صفحة الرصد.');
+    } catch (err) { adminError(err); }
+  };
+  $('demoDl4').onclick = () => downloadDemo(4);
+  $('demoDl5').onclick = () => downloadDemo(5);
+  $('demoCopyBtn').onclick = () => copySettingsFrom($('demoCopyFrom').value);
   $('controlRows').onclick = async e => {
     const d = e.target.dataset;
     try {
