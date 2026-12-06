@@ -19,7 +19,7 @@ const PERMS = {
   admin:     { addRows: true, editRows: true, deleteRows: true, import: true, scores: true, settings: true, users: true },
   chief:     { addRows: true, editRows: true, deleteRows: true, import: true, scores: true, settings: true, users: false },
   gradstaff: { addRows: true, editRows: true, deleteRows: true, import: true, scores: false, settings: true, users: false },
-  control:   { addRows: false, editRows: false, deleteRows: false, import: false, scores: true, settings: false, users: false },
+  control:   { addRows: false, editRows: false, deleteRows: false, import: true, scores: true, settings: false, users: false },
   reviewer:  { addRows: false, editRows: false, deleteRows: false, import: false, scores: false, settings: false, users: false },
   none:      { addRows: false, editRows: false, deleteRows: false, import: false, scores: false, settings: false, users: false }
 };
@@ -61,6 +61,7 @@ let lists = { ...DEFAULT_LISTS };
 let base = new Map(), baseSettings = {};
 let userUnsub = [], controlsUnsub = [], dataUnsub = [], adminUnsub = [];
 let ordSeq = 0, settingsTimer = null, pending = 0, lastError = '';
+let importing = false;          // استيراد ملف جارٍ: يسمح بالاستبدال الكامل لمن له صلاحية الاستيراد
 let controlsKey = '', editingControl = null;
 
 const label = c => c ? [c.name, c.semester, c.year].filter(Boolean).join(' – ') : '';
@@ -426,9 +427,12 @@ function cloudSave() {
 function flushRows() {
   const ops = [], audit = [], seen = new Set();
   let denied = false, stripped = 0;
+  const canAdd = perms.addRows || (importing && perms.import);
+  const canDelete = perms.deleteRows || (importing && perms.import);
+  importing = false;
   for (const r of C.rows) {
     if (!r._id) {
-      if (!perms.addRows) { denied = true; continue; }
+      if (!canAdd) { denied = true; continue; }
       const ref = fb.doc(fb.collection(db, ...ctlPath('rows')));
       const data = {};
       for (const k of FIELDS) data[k] = String(r[k] ?? '');
@@ -460,7 +464,7 @@ function flushRows() {
   }
   for (const [id, b] of [...base]) {
     if (seen.has(id)) continue;
-    if (!perms.deleteRows) { denied = true; continue; }
+    if (!canDelete) { denied = true; continue; }
     ops.push(['delete', fb.doc(db, ...ctlPath('rows', id))]);
     base.delete(id);
     audit.push({ action: 'delete', rowId: id, name: b.name, course: b.course, from: b.score });
@@ -597,6 +601,53 @@ function afterSetFields() {
 window.afterDrawRows = afterDrawRows;
 window.afterSetFields = afterSetFields;
 window.cloudSave = cloudSave;
+
+// يُستدعى من index.html بعد قراءة ملف الاستيراد وقبل استبدال البيانات
+// ملف 4 أعمدة (بدون درجات): المدير، رئيس الكنترول، موظف الدراسات العليا (قبل الرصد)، عضو الكنترول
+// ملف 5 أعمدة (بدرجات): المدير، رئيس الكنترول، عضو الكنترول
+window.beforeImport = next => {
+  if (!role || !cid) { C.msg('افتح كنترولًا أولًا ثم أعد الاستيراد.'); return false; }
+  const c = current();
+  if (!perms.import) {
+    C.msg(c && c.locked ? 'الكنترول مغلق بعد اعتماد النتيجة؛ لا يمكن الاستيراد.'
+      : role === 'gradstaff' && gradingStarted() ? 'بدأ رصد الدرجات؛ الاستيراد الآن من صلاحية رئيس الكنترول وعضو الكنترول ومدير النظام.'
+      : 'صلاحية «' + ROLES[role] + '» لا تسمح بالاستيراد.');
+    return false;
+  }
+  const scored = next.filter(r => r.score !== '').length;
+  if (scored && !perms.scores) {
+    C.msg('الملف فيه ' + scored + ' درجة (ملف 5 أعمدة). استيراد الدرجات من صلاحية مدير النظام ورئيس الكنترول وعضو الكنترول فقط.\nاحذف عمود الدرجة أو اترك خاناته فارغة، ثم أعد الاستيراد.');
+    return false;
+  }
+  importing = true;
+  setTimeout(() => { importing = false; }, 0); // إذا أُلغي الاستيراد عند سؤال الاستبدال
+  return true;
+};
+
+// ملف Excel فارغ: شيت واحد اسمه Base بالأعمدة الخمسة
+function downloadTemplate() {
+  const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const heads = ['رقم الطالب', 'اسم الطالب', 'القسم', 'المقرر', 'الدرجة'];
+  const widths = [14, 34, 40, 36, 10];
+  const S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const P = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const decl = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const col = i => String.fromCharCode(65 + i);
+  const headCells = heads.map((h, i) => `<c r="${col(i)}1" t="inlineStr" s="1"><is><t>${xe(h)}</t></is></c>`).join('');
+  const bodyRows = Array.from({ length: 30 }, (_, k) => `<row r="${k + 2}">${heads.map((_, i) => `<c r="${col(i)}${k + 2}" s="2"/>`).join('')}</row>`).join('');
+  const files = {
+    '[Content_Types].xml': `${decl}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    '_rels/.rels': `${decl}<Relationships xmlns="${P}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `${decl}<workbook xmlns="${S}" xmlns:r="${R}"><sheets><sheet name="Base" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `${decl}<Relationships xmlns="${P}"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `${decl}<styleSheet xmlns="${S}"><fonts count="2"><font><sz val="12"/><name val="Arial"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0B1D3F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF9AA7B4"/></left><right style="thin"><color rgb="FF9AA7B4"/></right><top style="thin"><color rgb="FF9AA7B4"/></top><bottom style="thin"><color rgb="FF9AA7B4"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': `${decl}<worksheet xmlns="${S}" xmlns:r="${R}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData><row r="1" ht="24" customHeight="1">${headCells}</row>${bodyRows}</sheetData></worksheet>`
+  };
+  const c = current();
+  const name = 'نموذج استيراد الطلاب' + (c ? ' - ' + c.name.replace(/^كنترول\s+/, '') : '') + '.xlsx';
+  window.download(name.replace(/[\\/:*?"<>|]/g, '-'), window.zip(files), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
 
 // ---------- إدارة الكنترولات والقوائم والمستخدمين (مدير النظام) ----------
 const memberRoleOptions = sel => '<option value="">—</option>' + MEMBER_ROLES
@@ -800,6 +851,8 @@ function bindUI() {
     if (!perms.import) { C.msg('لا تملك صلاحية الاستيراد في هذه المرحلة.'); return; }
     $('importFile').click();
   };
+  $('entryTemplate').onclick = downloadTemplate;
+  $('dataTemplate').onclick = downloadTemplate;
   $('entryClear').onclick = () => {
     if (!perms.deleteRows) { C.msg('لا تملك صلاحية حذف البيانات في هذه المرحلة.'); return; }
     const n = C.rows.length;

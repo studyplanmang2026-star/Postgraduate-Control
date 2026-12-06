@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Postgraduate Control V2.3 - Firestore security rules (multiple controls)
+// Postgraduate Control V2.4 - Firestore security rules (multiple controls)
 //
 // /users/{email}            role: 'admin' (system admin, all controls) or 'member'
 //                           controls: { <controlId>: 'chief' | 'gradstaff' | 'control' | 'reviewer' }
@@ -120,8 +120,10 @@ service cloud.firestore {
       match /rows/{rowId} {
         allow read: if isMember(cid);
 
+        // import: a 4-column file (no grades) by admin, chief, control member, or gradstaff before grading;
+        //         a 5-column file (with grades) by admin, chief or control member
         allow create: if !locked(cid) && validRow(request.resource.data) && stamped() && (
-          can(cid, ['admin', 'chief'])
+          can(cid, ['admin', 'chief', 'control'])
           || (can(cid, ['gradstaff']) && !graded(cid) && request.resource.data.score == '')
         );
 
@@ -131,8 +133,9 @@ service cloud.firestore {
           || (can(cid, ['control']) && changedOnly(['score', 'updatedBy', 'updatedAt']))
         );
 
+        // delete: re-importing replaces the control's registrations
         allow delete: if !locked(cid) && (
-          can(cid, ['admin', 'chief'])
+          can(cid, ['admin', 'chief', 'control'])
           || (can(cid, ['gradstaff']) && !graded(cid))
         );
       }
