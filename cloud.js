@@ -610,24 +610,33 @@ function drawUsers(snap) {
   drawUsersTable();
 }
 
+// اسم مختصر للكنترول في بطاقات المستخدمين: بدون كلمة «كنترول»، ومع الفصل والعام فقط إذا اختلفا بين الكنترولات
+function shortLabel(c) {
+  const name = c.name.replace(/^كنترول\s+/, '');
+  const periods = new Set(controls.map(x => x.semester + '|' + x.year));
+  if (periods.size <= 1) return name;
+  const sem = (c.semester || '').replace(/^الفصل\s+/, '');
+  const yr = (c.year || '').replace(/^20(\d\d)\/20(\d\d)$/, '$1/$2');
+  return [name, [sem, yr].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+}
+
 function drawUsersTable() {
   if (!isAdmin || !me) return;
-  $('userHead').innerHTML = '<th>الاسم</th><th>البريد</th><th>نوع الحساب</th>'
-    + controls.map(c => `<th>${esc(label(c))}</th>`).join('') + '<th>الحالة</th><th>إجراء</th>';
   $('userRows').innerHTML = usersCache.map(u => {
     const self = u.email === me.email, active = u.active !== false, admin = u.role === 'admin';
     const map = u.controls && typeof u.controls === 'object' ? u.controls : {};
-    const cells = controls.map(c => admin
-      ? '<td class="muted">كل الصلاحيات</td>'
-      : `<td><select data-user-ctl="${esc(c.id)}" data-user="${esc(u.email)}">${memberRoleOptions(map[c.id])}</select></td>`).join('');
-    return `<tr class="${active ? '' : 'inactive'}"><td>${esc(u.name || '—')}${self ? ' <small class="muted">(أنت)</small>' : ''}</td>
-      <td dir="ltr">${esc(u.email)}</td>
-      <td><select data-user-type="${esc(u.email)}" ${self ? 'disabled' : ''}><option value="member" ${admin ? '' : 'selected'}>مستخدم</option><option value="admin" ${admin ? 'selected' : ''}>مدير النظام</option></select></td>
-      ${cells}
-      <td class="${active ? 'good' : 'bad'}">${active ? 'مفعّل' : 'موقوف'}</td>
-      <td>${self ? '<small class="muted">يُعدَّل من Firebase Console</small>' :
-        `<button data-user-toggle="${esc(u.email)}">${active ? 'إيقاف' : 'تفعيل'}</button> <button class="danger" data-user-del="${esc(u.email)}">حذف</button>`}</td></tr>`;
-  }).join('') || `<tr><td colspan="${controls.length + 5}">لا يوجد مستخدمون.</td></tr>`;
+    const ctls = admin
+      ? '<div class="uc-all">مدير النظام: كل الصلاحيات في كل الكنترولات</div>'
+      : '<div class="uc-ctls">' + (controls.map(c => `<label class="uc-ctl${map[c.id] ? ' on' : ''}" title="${esc(label(c))}"><span>${esc(shortLabel(c))}</span><select data-user-ctl="${esc(c.id)}" data-user="${esc(u.email)}">${memberRoleOptions(map[c.id])}</select></label>`).join('')
+        || '<span class="muted">أنشئ كنترولًا أولًا.</span>') + '</div>';
+    return `<div class="user-card${admin ? ' admin' : ''}${active ? '' : ' inactive'}"><div class="uc-head">
+      <div class="uc-who"><b>${esc(u.name || '—')}${self ? ' <small class="muted" style="display:inline">(أنت)</small>' : ''}</b><small dir="ltr">${esc(u.email)}</small></div>
+      <select data-user-type="${esc(u.email)}" ${self ? 'disabled' : ''} aria-label="نوع الحساب"><option value="member" ${admin ? '' : 'selected'}>مستخدم</option><option value="admin" ${admin ? 'selected' : ''}>مدير النظام</option></select>
+      <span class="uc-state ${active ? 'good' : 'bad'}">${active ? 'مفعّل' : 'موقوف'}</span>
+      <div class="uc-actions">${self ? '<small class="muted">يُعدَّل من Firebase Console</small>' :
+        `<button data-user-toggle="${esc(u.email)}">${active ? 'إيقاف' : 'تفعيل'}</button><button class="danger" data-user-del="${esc(u.email)}">حذف</button>`}</div>
+      </div>${ctls}</div>`;
+  }).join('') || '<p class="muted">لا يوجد مستخدمون.</p>';
   $('newUserControl').innerHTML = controls.map(c => `<option value="${esc(c.id)}" ${c.id === cid ? 'selected' : ''}>${esc(label(c))}</option>`).join('')
     || '<option value="">أنشئ كنترولًا أولًا</option>';
 }
