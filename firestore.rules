@@ -1,13 +1,19 @@
 rules_version = '2';
 
-// Postgraduate Control V2.1 - Firestore security rules (multiple controls)
+// Postgraduate Control V2.3 - Firestore security rules (multiple controls)
 //
 // /users/{email}            role: 'admin' (system admin, all controls) or 'member'
-//                           controls: { <controlId>: 'gradstaff' | 'control' | 'reviewer' }
-// /controls/{cid}           one document per control (name)
+//                           controls: { <controlId>: 'chief' | 'gradstaff' | 'control' | 'reviewer' }
+// /meta/lists               semesters and academic years offered when creating a control
+// /controls/{cid}           name, semester, year, graded (grading has started), locked (final result approved)
 // /controls/{cid}/rows      course registrations of that control only
 // /controls/{cid}/meta/settings   report header/footer of that control
 // /controls/{cid}/audit     append-only audit log of that control
+//
+// Phases of a control:
+//   before grading  gradstaff may add, delete and re-import students
+//   after grading   only chief (and admin) may add, delete and re-import students
+//   locked          nobody writes; only the admin can unlock
 //
 // Accounts not listed in /users (or inactive) cannot read or write anything.
 
@@ -33,7 +39,11 @@ service cloud.firestore {
         : profile().get('controls', {}).get(cid, 'none');
     }
     function can(cid, roles) { return ctlRole(cid) in roles; }
-    function isMember(cid) { return can(cid, ['admin', 'gradstaff', 'control', 'reviewer']); }
+    function isMember(cid) { return can(cid, ['admin', 'chief', 'gradstaff', 'control', 'reviewer']); }
+
+    function ctl(cid) { return get(/databases/$(database)/documents/controls/$(cid)).data; }
+    function locked(cid) { return ctl(cid).get('locked', false) == true; }
+    function graded(cid) { return ctl(cid).get('graded', false) == true; }
 
     // Every write carries the writer's email and the server time
     function stamped() {
@@ -54,6 +64,9 @@ service cloud.firestore {
         && validScore(d.score)
         && d.ord is number;
     }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
 
     // Users and roles (document ID = lowercase email). Managed by system admins only.
     match /users/{userEmail} {
@@ -72,36 +85,62 @@ service cloud.firestore {
       allow delete: if isAdmin() && userEmail != myEmail();
     }
 
+    // Semesters and academic years offered in the control form
+    match /meta/lists {
+      allow read: if activeUser();
+      allow create, update: if isAdmin() && stamped()
+        && request.resource.data.keys().hasOnly(['semesters', 'years', 'updatedBy', 'updatedAt'])
+        && request.resource.data.semesters is list && request.resource.data.semesters.size() <= 50
+        && request.resource.data.years is list && request.resource.data.years.size() <= 50;
+      allow delete: if false;
+    }
+
     match /controls/{cid} {
       allow read: if isMember(cid);
-      allow create, update: if isAdmin() && stamped()
-        && request.resource.data.keys().hasOnly(['name', 'updatedBy', 'updatedAt'])
+      allow create: if isAdmin() && stamped()
+        && request.resource.data.keys().hasOnly(['name', 'semester', 'year', 'graded', 'locked', 'lockedBy', 'lockedAt', 'updatedBy', 'updatedAt'])
         && shortText(request.resource.data.name, 120) && request.resource.data.name.size() > 0;
+      allow update: if stamped()
+        && request.resource.data.keys().hasOnly(['name', 'semester', 'year', 'graded', 'locked', 'lockedBy', 'lockedAt', 'updatedBy', 'updatedAt'])
+        && (
+          // admin: anything, including unlocking
+          (isAdmin() && shortText(request.resource.data.name, 120) && request.resource.data.name.size() > 0)
+          // chief: approve the final result (lock) and keep the grading flag right; cannot unlock
+          || (can(cid, ['chief'])
+              && changedOnly(['graded', 'locked', 'lockedBy', 'lockedAt', 'updatedBy', 'updatedAt'])
+              && (request.resource.data.get('locked', false) == true || !locked(cid)))
+          // control member: may only mark that grading has started
+          || (can(cid, ['control']) && !locked(cid)
+              && changedOnly(['graded', 'updatedBy', 'updatedAt'])
+              && request.resource.data.graded == true)
+        );
       allow delete: if isAdmin();
 
       // Course registrations of this control (one document per student/course)
       match /rows/{rowId} {
         allow read: if isMember(cid);
 
-        allow create: if validRow(request.resource.data) && stamped() && (
-          can(cid, ['admin'])
-          || (can(cid, ['gradstaff']) && request.resource.data.score == '')
+        allow create: if !locked(cid) && validRow(request.resource.data) && stamped() && (
+          can(cid, ['admin', 'chief'])
+          || (can(cid, ['gradstaff']) && !graded(cid) && request.resource.data.score == '')
         );
 
-        allow update: if validRow(request.resource.data) && stamped() && (
-          can(cid, ['admin'])
+        allow update: if !locked(cid) && validRow(request.resource.data) && stamped() && (
+          can(cid, ['admin', 'chief'])
           || (can(cid, ['gradstaff']) && request.resource.data.score == resource.data.score)
-          || (can(cid, ['control'])
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'updatedBy', 'updatedAt']))
+          || (can(cid, ['control']) && changedOnly(['score', 'updatedBy', 'updatedAt']))
         );
 
-        allow delete: if can(cid, ['admin', 'gradstaff']);
+        allow delete: if !locked(cid) && (
+          can(cid, ['admin', 'chief'])
+          || (can(cid, ['gradstaff']) && !graded(cid))
+        );
       }
 
       // Report header/footer settings of this control
       match /meta/settings {
         allow read: if isMember(cid);
-        allow create, update: if can(cid, ['admin', 'gradstaff']) && stamped()
+        allow create, update: if !locked(cid) && can(cid, ['admin', 'chief', 'gradstaff']) && stamped()
           && request.resource.data.keys().hasOnly(['institute', 'degree', 'semester', 'year', 'members',
                                                    'head', 'vice', 'dean', 'order', 'updatedBy', 'updatedAt']);
         allow delete: if isAdmin();
@@ -109,8 +148,8 @@ service cloud.firestore {
 
       // Audit log of this control: append-only
       match /audit/{entryId} {
-        allow read: if can(cid, ['admin']);
-        allow create: if can(cid, ['admin', 'gradstaff', 'control'])
+        allow read: if can(cid, ['admin', 'chief']);
+        allow create: if can(cid, ['admin', 'chief', 'gradstaff', 'control'])
           && request.resource.data.by == myEmail()
           && request.resource.data.at == request.time
           && request.resource.data.keys().hasOnly(['action', 'rowId', 'name', 'course', 'from', 'to', 'count', 'detail', 'by', 'at'])

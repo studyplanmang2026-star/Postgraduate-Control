@@ -1,5 +1,6 @@
-// منظومة كنترول الدراسات العليا V2.2
-// الدخول بحساب Google، المزامنة مع Cloud Firestore، تعدد الكنترولات، والصلاحيات لكل كنترول.
+// منظومة كنترول الدراسات العليا V2.3
+// الدخول بحساب Google، المزامنة مع Cloud Firestore، تعدد الكنترولات، والصلاحيات لكل كنترول،
+// ومراحل الكنترول (قبل الرصد / جاري الرصد / النتيجة معتمدة).
 // يعتمد على الجسر window.__ctl الذي يعرّفه index.html للوصول إلى rows و settings ودوال العرض.
 import { firebaseConfig } from './firebase-config.js';
 
@@ -7,14 +8,16 @@ const SDK = window.FIREBASE_SDK_BASE || 'https://www.gstatic.com/firebasejs/10.1
 
 const ROLES = {
   admin: 'مدير النظام',
+  chief: 'رئيس الكنترول',
   gradstaff: 'موظف دراسات عليا',
   control: 'عضو كنترول',
   reviewer: 'مراجع'
 };
-const MEMBER_ROLES = ['gradstaff', 'control', 'reviewer'];
+const MEMBER_ROLES = ['chief', 'gradstaff', 'control', 'reviewer'];
 // يجب أن تطابق قواعد firestore.rules؛ القواعد هي خط الحماية الفعلي.
 const PERMS = {
   admin:     { addRows: true, editRows: true, deleteRows: true, import: true, scores: true, settings: true, users: true },
+  chief:     { addRows: true, editRows: true, deleteRows: true, import: true, scores: true, settings: true, users: false },
   gradstaff: { addRows: true, editRows: true, deleteRows: true, import: true, scores: false, settings: true, users: false },
   control:   { addRows: false, editRows: false, deleteRows: false, import: false, scores: true, settings: false, users: false },
   reviewer:  { addRows: false, editRows: false, deleteRows: false, import: false, scores: false, settings: false, users: false },
@@ -22,9 +25,25 @@ const PERMS = {
 };
 const FIELDS = ['id', 'name', 'dept', 'course', 'score'];
 const SETTING_KEYS = ['institute', 'degree', 'semester', 'year', 'members', 'head', 'vice', 'dean', 'order'];
+const DEFAULT_LISTS = { semesters: ['الفصل الخريفي', 'الفصل الربيعي', 'الفصل الصيفي'], years: ['2026/2027', '2027/2028'] };
 const BATCH_LIMIT = 400;
 const AUDIT_DETAIL_LIMIT = 25;
 const LAST_CONTROL_KEY = 'control-last-cid';
+
+// كنترولات قرار عميد المعهد رقم (10) بتاريخ 6/12/2026 — الفصل الدراسي الأول (الخريف 2026) 2026/2027
+const DECREE_CONTROLS = [
+  { name: 'كنترول الدكتوراه', degree: 'درجة الدكتوراه', head: 'د/ حسنى السيد أحمد أبو عيد',
+    members: ['أ.د/ إسماعيل علي إسماعيل', 'أ.د/ رضا السعيد محمد أحمد', 'د/ وائل أحمد طه الجارحي', 'د/ محمد عبد الحميد الشناوي'] },
+  { name: 'كنترول الماجستير', degree: 'درجة الماجستير', head: 'أ.د/ ممدوح محمد الحطاب',
+    members: ['د/ نعمات محمود العبد', 'د/ أسامة علي السحراوي', 'د/ نهلة مختار فتوح', 'د/ أشرف محمد نوفل'] },
+  { name: 'كنترول الدبلوم – دبلوم الجودة الشاملة', degree: 'الدبلوم', head: 'أ.د/ أشرف عبد الحميد زهران',
+    members: ['أ.د/ محمد أحمد الحويطى', 'د/ محمد كامل فتاح', 'د/ أحمد جمال الدين عبد الحميد'] },
+  { name: 'كنترول دبلوم السلامة والصحة المهنية', degree: 'دبلوم السلامة والصحة المهنية', head: 'أ.د/ وليد محمد بسيونى درويش',
+    members: ['أ.د/ هدى عبد الرحمن جلال', 'د/ منار محمد أبو النصر النباع', 'د/ أسماء سعيد الأسرج', 'د/ قنديل عبد الحي علي عطيه', 'د/ هبه محمود الشافعي'] },
+  { name: 'كنترول ماجستير السلامة والصحة المهنية', degree: 'ماجستير السلامة والصحة المهنية', head: 'د/ حازم حجازي محمد',
+    members: ['أ.د/ صبري إبراهيم منصور شاهين', 'د/ علي حسن صالح', 'د/ عصام جمال سليم', 'د/ محمد فاروق محمد أحمد'] }
+];
+const DECREE_SEMESTER = 'الفصل الخريفي', DECREE_YEAR = '2026/2027';
 
 const C = window.__ctl;
 const $ = id => document.getElementById(id);
@@ -34,14 +53,18 @@ let fb, auth, db;
 let me = null;                  // { email, name }
 let isAdmin = false;
 let memberships = {};           // { cid: role } للمستخدم غير المدير
-let controls = [];              // [{ id, name }] الكنترولات المتاحة للمستخدم
+let controls = [];              // [{ id, name, semester, year, graded, locked, lockedBy, lockedAt }]
 let cid = null;                 // الكنترول الحالي
 let role = null;                // الصلاحية داخل الكنترول الحالي
 let perms = PERMS.none;
+let lists = { ...DEFAULT_LISTS };
 let base = new Map(), baseSettings = {};
 let userUnsub = [], controlsUnsub = [], dataUnsub = [], adminUnsub = [];
 let ordSeq = 0, settingsTimer = null, pending = 0, lastError = '';
-let controlsKey = '';
+let controlsKey = '', editingControl = null;
+
+const label = c => c ? [c.name, c.semester, c.year].filter(Boolean).join(' – ') : '';
+const current = () => controls.find(c => c.id === cid) || null;
 
 // ---------- شاشة الدخول ----------
 function gate(state, text = '') {
@@ -155,20 +178,27 @@ function onProfile(snap) {
 }
 
 // ---------- الكنترولات ----------
+function controlFromDoc(d) {
+  const x = d.data() || {};
+  return {
+    id: d.id, name: String(x.name || d.id), semester: String(x.semester || ''), year: String(x.year || ''),
+    graded: x.graded === true, locked: x.locked === true, lockedBy: String(x.lockedBy || ''), lockedAt: x.lockedAt || null
+  };
+}
+
 function listenControls() {
   stop(controlsUnsub);
   if (isAdmin) {
     controlsUnsub.push(fb.onSnapshot(fb.collection(db, 'controls'), snap => {
       const list = [];
-      snap.forEach(d => list.push({ id: d.id, name: String(d.data().name || d.id) }));
+      snap.forEach(d => list.push(controlFromDoc(d)));
       setControls(list);
     }, syncError));
   } else {
     const found = new Map();
-    const ids = Object.keys(memberships);
-    for (const id of ids) {
+    for (const id of Object.keys(memberships)) {
       controlsUnsub.push(fb.onSnapshot(fb.doc(db, 'controls', id), d => {
-        if (d.exists()) found.set(id, { id, name: String(d.data().name || id) }); else found.delete(id);
+        if (d.exists()) found.set(id, controlFromDoc(d)); else found.delete(id);
         setControls([...found.values()]);
       }, () => { found.delete(id); setControls([...found.values()]); }));
     }
@@ -176,13 +206,15 @@ function listenControls() {
 }
 
 function setControls(list) {
-  controls = list.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  controls = list.sort((a, b) => label(a).localeCompare(label(b), 'ar'));
   const sel = $('controlSelect');
-  sel.innerHTML = controls.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')
+  sel.innerHTML = controls.map(c => `<option value="${esc(c.id)}">${esc(label(c))}</option>`).join('')
     || '<option value="">لا يوجد كنترول</option>';
   drawControlsAdmin();
   drawUsersTable();
-  if (cid && controls.some(c => c.id === cid)) { sel.value = cid; updateControlTitle(); return; }
+  if (cid && controls.some(c => c.id === cid)) {
+    sel.value = cid; updateControlTitle(); applyControlToSettings(); refreshPerms(); return;
+  }
   let saved = '';
   try { saved = localStorage.getItem(LAST_CONTROL_KEY) || ''; } catch (e) { /* ignore */ }
   const next = controls.find(c => c.id === saved) || controls[0];
@@ -204,25 +236,107 @@ function selectControl(id) {
     if (isAdmin) C.msg('لا يوجد أي كنترول بعد. أنشئ كنترولًا من تبويب «المستخدمون والكنترولات».');
   }
   updateControlTitle();
+  drawControlsAdmin();
 }
 
 function setRoleFor(id) {
   role = !id ? (isAdmin ? 'admin' : null) : isAdmin ? 'admin' : (memberships[id] || null);
-  perms = id && role ? PERMS[role] : PERMS.none;
   if (id && !role) { // أُزيل المستخدم من هذا الكنترول
     const next = controls.find(c => memberships[c.id]);
     if (next) return selectControl(next.id);
   }
+  refreshPerms();
+}
+
+// بدأ الرصد إذا سُجّلت أي درجة في الكنترول (على الخادم أو محليًا)
+function gradingStarted() {
+  const c = current();
+  if (c && c.graded) return true;
+  for (const b of base.values()) if (b.score !== '') return true;
+  return false;
+}
+
+function refreshPerms() {
+  const c = current();
+  const p = { ...(cid && role ? PERMS[role] : PERMS.none) };
+  if (c && c.locked) {
+    for (const k of Object.keys(p)) if (k !== 'users') p[k] = false;
+  } else if (role === 'gradstaff' && gradingStarted()) {
+    p.addRows = false; p.deleteRows = false; p.import = false;
+  }
+  perms = p;
   applyRoleUI();
+  drawStatus();
 }
 
 function updateControlTitle() {
-  const c = controls.find(x => x.id === cid);
-  $('auditTitle').textContent = 'سجل التعديلات' + (c ? ' — ' + c.name : '');
-  document.title = (c ? c.name + ' | ' : '') + 'كنترول الدراسات العليا';
+  const c = current();
+  $('auditTitle').textContent = 'سجل التعديلات' + (c ? ' — ' + label(c) : '');
+  document.title = (c ? label(c) + ' | ' : '') + 'كنترول الدراسات العليا';
 }
 
 function ctlPath(...p) { return ['controls', cid, ...p]; }
+
+// الفصل والعام في رأس الكشف يتبعان بيانات الكنترول
+function applyControlToSettings() {
+  const c = current();
+  if (!c) return;
+  let changed = false;
+  if (c.semester && C.settings.semester !== c.semester) { C.settings.semester = c.semester; changed = true; }
+  if (c.year && C.settings.year !== c.year) { C.settings.year = c.year; changed = true; }
+  const ae = document.activeElement;
+  if (changed && !(ae && ae.dataset && ae.dataset.setting)) C.setFields();
+}
+
+// ---------- مرحلة الكنترول واعتماد النتيجة ----------
+const fmtTime = t => {
+  try { return t ? t.toDate().toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : ''; }
+  catch (e) { return ''; }
+};
+
+function drawStatus() {
+  const box = $('controlStatus');
+  if (!box) return;
+  const c = current();
+  box.classList.toggle('hidden', !c);
+  if (!c) return;
+  const graded = gradingStarted();
+  const stage = c.locked ? 'locked' : graded ? 'grading' : 'before';
+  box.dataset.stage = stage;
+  $('ctlStage').textContent = { before: 'قبل الرصد', grading: 'جاري رصد الدرجات', locked: 'النتيجة معتمدة 🔒' }[stage];
+  let text = {
+    before: 'يمكن لموظف الدراسات العليا إضافة الطلاب وحذفهم وإعادة رفع ملف Excel.',
+    grading: 'بدأ الرصد: إضافة الطلاب وحذفهم وإعادة رفع ملف Excel أصبحت من صلاحية رئيس الكنترول ومدير النظام.',
+    locked: 'الكنترول مغلق بعد اعتماد النتيجة' + (c.lockedBy ? ' (' + c.lockedBy + (fmtTime(c.lockedAt) ? ' — ' + fmtTime(c.lockedAt) : '') + ')' : '') + '. لا يمكن تعديل البيانات إلا بعد فك الاعتماد من مدير النظام.'
+  }[stage];
+  $('ctlStageText').textContent = text;
+  $('lockBtn').classList.toggle('hidden', c.locked || !(role === 'chief' || role === 'admin'));
+  $('unlockBtn').classList.toggle('hidden', !c.locked || !isAdmin);
+}
+
+async function setLocked(lock) {
+  const c = current();
+  if (!c) return;
+  if (lock) {
+    if (pending) { C.msg('انتظر حتى يكتمل حفظ التعديلات ثم أعد المحاولة.'); return; }
+    if (C.rows.some(r => r.score === '')) {
+      if (!confirm('توجد درجات غير مرصودة في هذا الكنترول. اعتماد النتيجة رغم ذلك؟')) return;
+    }
+    if (!confirm('اعتماد النتيجة النهائية لـ «' + label(c) + '»؟\nبعد الاعتماد يُغلق الكنترول ولا يمكن تعديل الدرجات أو الطلاب أو بيانات الكشف إلا بعد فك الاعتماد من مدير النظام.')) return;
+  } else if (!confirm('فك اعتماد النتيجة وإعادة فتح «' + label(c) + '» للتعديل؟')) return;
+  const batch = fb.writeBatch(db);
+  batch.update(fb.doc(db, 'controls', c.id), lock
+    ? { locked: true, lockedBy: me.email, lockedAt: fb.serverTimestamp(), ...stamp() }
+    : { locked: false, lockedBy: '', lockedAt: null, ...stamp() });
+  batch.set(fb.doc(fb.collection(db, 'controls', c.id, 'audit')), {
+    action: lock ? 'lock' : 'unlock', rowId: '', name: '', course: '', from: '', to: '', count: 0,
+    detail: lock ? 'اعتماد النتيجة النهائية وإغلاق الكنترول' : 'فك اعتماد النتيجة', by: me.email, at: fb.serverTimestamp()
+  });
+  try {
+    await batch.commit();
+    C.msg(lock ? 'تم اعتماد النتيجة النهائية وإغلاق الكنترول.' : 'تم فك الاعتماد؛ الكنترول مفتوح للتعديل.');
+  } catch (e) { adminError(e); }
+}
 
 // ---------- المزامنة ----------
 function startData() {
@@ -240,6 +354,14 @@ function startData() {
 
 function listenAdmin() {
   stop(adminUnsub);
+  adminUnsub.push(fb.onSnapshot(fb.doc(db, 'meta', 'lists'), snap => {
+    const d = snap.exists() ? snap.data() : {};
+    lists = {
+      semesters: Array.isArray(d.semesters) ? d.semesters.map(String) : [...DEFAULT_LISTS.semesters],
+      years: Array.isArray(d.years) ? d.years.map(String) : [...DEFAULT_LISTS.years]
+    };
+    drawLists();
+  }, () => { lists = { ...DEFAULT_LISTS }; drawLists(); }));
   if (isAdmin) adminUnsub.push(fb.onSnapshot(fb.collection(db, 'users'), drawUsers, syncError));
 }
 
@@ -267,6 +389,7 @@ function applyRows(snap) {
     ? { id: C.rows[+ae.dataset.score]?._id, value: ae.value, s: ae.selectionStart, e: ae.selectionEnd }
     : null;
   C.rows = rowsFromBase();
+  refreshPerms();
   C.render();
   if (focus && focus.id) {
     const i = C.rows.findIndex(r => r._id === focus.id);
@@ -281,6 +404,9 @@ function applySettings(snap) {
   baseSettings = {};
   for (const k of SETTING_KEYS) if (typeof d[k] === 'string') baseSettings[k] = d[k];
   C.settings = { ...C.defaults, ...baseSettings };
+  const c = current();
+  if (c && c.semester) C.settings.semester = c.semester;
+  if (c && c.year) C.settings.year = c.year;
   const ae = document.activeElement;
   if (!(ae && ae.dataset && ae.dataset.setting)) C.setFields();
 }
@@ -339,15 +465,30 @@ function flushRows() {
     base.delete(id);
     audit.push({ action: 'delete', rowId: id, name: b.name, course: b.course, from: b.score });
   }
+  // علامة «بدأ الرصد» على الكنترول: تُرفع مع أول درجة، ويعيدها رئيس الكنترول أو المدير إذا خلا الكنترول من الدرجات
+  const c = current();
+  if (c && ops.length) {
+    let hasScore = false;
+    for (const b of base.values()) if (b.score !== '') { hasScore = true; break; }
+    if (hasScore && !c.graded && perms.scores) {
+      ops.push(['update', fb.doc(db, 'controls', c.id), { graded: true, ...stamp() }]); c.graded = true;
+    } else if (!hasScore && c.graded && (role === 'chief' || role === 'admin')) {
+      ops.push(['update', fb.doc(db, 'controls', c.id), { graded: false, ...stamp() }]); c.graded = false;
+    }
+  }
   if (denied) {
     C.rows = rowsFromBase();
     C.render();
-    notifyAfter('صلاحية «' + ROLES[role] + '» لا تسمح بهذا الإجراء. تمت استعادة البيانات المحفوظة.', true);
+    const why = c && c.locked ? 'الكنترول مغلق بعد اعتماد النتيجة.'
+      : role === 'gradstaff' && gradingStarted() ? 'بدأ رصد الدرجات؛ إضافة الطلاب وحذفهم من صلاحية رئيس الكنترول.'
+      : 'صلاحية «' + ROLES[role] + '» لا تسمح بهذا الإجراء.';
+    notifyAfter(why + ' تمت استعادة البيانات المحفوظة.', true);
   } else if (stripped) {
     C.render();
-    notifyAfter('تم حفظ ' + stripped + ' تسجيل دون درجات؛ رصد الدرجات من صلاحيات عضو الكنترول ومدير النظام.');
+    notifyAfter('تم حفظ ' + stripped + ' تسجيل دون درجات؛ رصد الدرجات من صلاحيات عضو الكنترول ورئيس الكنترول ومدير النظام.');
   }
   if (ops.length) commit(ops, audit);
+  refreshPerms();
 }
 
 function notifyAfter(text, replace = false) {
@@ -359,8 +500,10 @@ function notifyAfter(text, replace = false) {
 
 function flushSettings() {
   if (!role || !perms.settings || !cid) return;
+  const c = current();
   const s = C.settings, upd = {};
   for (const k of SETTING_KEYS) {
+    if ((k === 'semester' && c && c.semester) || (k === 'year' && c && c.year)) continue; // يتبعان الكنترول
     if (typeof s[k] === 'string' && s[k] !== (baseSettings[k] ?? C.defaults[k])) upd[k] = s[k];
   }
   const keys = Object.keys(upd);
@@ -423,7 +566,8 @@ function applyRoleUI() {
     const on = k === 'users' ? isAdmin : !!(role && perms[k]);
     document.body.classList.toggle('can-' + k, on);
   }
-  document.body.classList.toggle('multi-control', controls.length > 1 || isAdmin);
+  const c = current();
+  document.body.classList.toggle('ctl-locked', !!(c && c.locked));
   document.body.classList.toggle('no-control', !cid);
   $('userName').textContent = me ? me.name : '';
   $('userEmail').textContent = me ? me.email : '';
@@ -443,17 +587,18 @@ function afterDrawRows() {
 }
 function afterSetFields() {
   const ro = !(role && perms.settings);
-  for (const el of $('settingFields').querySelectorAll('[data-setting]')) el.disabled = ro;
+  const c = current();
+  for (const el of $('settingFields').querySelectorAll('[data-setting]')) {
+    const fixed = (el.dataset.setting === 'semester' && c && c.semester) || (el.dataset.setting === 'year' && c && c.year);
+    el.disabled = ro || !!fixed;
+    if (fixed) el.title = 'يتبع بيانات الكنترول؛ يُعدَّل من تبويب «المستخدمون والكنترولات».';
+  }
 }
 window.afterDrawRows = afterDrawRows;
 window.afterSetFields = afterSetFields;
 window.cloudSave = cloudSave;
 
-// ---------- إدارة الكنترولات والمستخدمين (مدير النظام) ----------
-const fmtTime = t => {
-  try { return t ? t.toDate().toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' }) : '…'; }
-  catch (e) { return ''; }
-};
+// ---------- إدارة الكنترولات والقوائم والمستخدمين (مدير النظام) ----------
 const memberRoleOptions = sel => '<option value="">—</option>' + MEMBER_ROLES
   .map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${ROLES[k]}</option>`).join('');
 
@@ -468,7 +613,7 @@ function drawUsers(snap) {
 function drawUsersTable() {
   if (!isAdmin || !me) return;
   $('userHead').innerHTML = '<th>الاسم</th><th>البريد</th><th>نوع الحساب</th>'
-    + controls.map(c => `<th>${esc(c.name)}</th>`).join('') + '<th>الحالة</th><th>إجراء</th>';
+    + controls.map(c => `<th>${esc(label(c))}</th>`).join('') + '<th>الحالة</th><th>إجراء</th>';
   $('userRows').innerHTML = usersCache.map(u => {
     const self = u.email === me.email, active = u.active !== false, admin = u.role === 'admin';
     const map = u.controls && typeof u.controls === 'object' ? u.controls : {};
@@ -483,23 +628,63 @@ function drawUsersTable() {
       <td>${self ? '<small class="muted">يُعدَّل من Firebase Console</small>' :
         `<button data-user-toggle="${esc(u.email)}">${active ? 'إيقاف' : 'تفعيل'}</button> <button class="danger" data-user-del="${esc(u.email)}">حذف</button>`}</td></tr>`;
   }).join('') || `<tr><td colspan="${controls.length + 5}">لا يوجد مستخدمون.</td></tr>`;
-  $('newUserControl').innerHTML = controls.map(c => `<option value="${esc(c.id)}" ${c.id === cid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')
+  $('newUserControl').innerHTML = controls.map(c => `<option value="${esc(c.id)}" ${c.id === cid ? 'selected' : ''}>${esc(label(c))}</option>`).join('')
     || '<option value="">أنشئ كنترولًا أولًا</option>';
+}
+
+function stageLabel(c) {
+  return c.locked ? '<span class="stage-chip locked">النتيجة معتمدة 🔒</span>'
+    : c.graded ? '<span class="stage-chip grading">جاري الرصد</span>'
+    : '<span class="stage-chip before">قبل الرصد</span>';
 }
 
 function drawControlsAdmin() {
   if (!isAdmin) return;
-  $('controlRows').innerHTML = controls.map(c => `<tr${c.id === cid ? ' class="current"' : ''}><td>${esc(c.name)}${c.id === cid ? ' <small class="muted">(المفتوح حاليًا)</small>' : ''}</td>
-    <td><button data-ctl-open="${esc(c.id)}">فتح</button> <button data-ctl-rename="${esc(c.id)}">إعادة تسمية</button> <button class="danger" data-ctl-del="${esc(c.id)}">حذف</button></td></tr>`).join('')
-    || '<tr><td colspan="2">لا يوجد أي كنترول. أضف الكنترول الأول من النموذج أعلاه.</td></tr>';
+  $('controlRows').innerHTML = controls.map(c => `<tr${c.id === cid ? ' class="current"' : ''}>
+    <td>${esc(c.name)}${c.id === cid ? ' <small class="muted">(المفتوح حاليًا)</small>' : ''}</td><td>${esc(c.semester || '—')}</td><td>${esc(c.year || '—')}</td><td>${stageLabel(c)}</td>
+    <td><button data-ctl-open="${esc(c.id)}">فتح</button> <button data-ctl-edit="${esc(c.id)}">تعديل</button> <button class="danger" data-ctl-del="${esc(c.id)}">حذف</button></td></tr>`).join('')
+    || '<tr><td colspan="5">لا يوجد أي كنترول. أضف الكنترول الأول من النموذج أعلاه، أو أنشئ كنترولات قرار التشكيل.</td></tr>';
+  const missing = DECREE_CONTROLS.filter(d => !controls.some(c => c.name === d.name && c.semester === DECREE_SEMESTER && c.year === DECREE_YEAR));
+  $('seedControls').classList.toggle('hidden', !missing.length);
+  $('seedControls').textContent = 'إنشاء كنترولات قرار التشكيل (' + missing.length + ') — ' + DECREE_SEMESTER + ' ' + DECREE_YEAR;
 }
 
-const AUDIT_NAMES = { add: 'إضافة تسجيل', edit: 'تعديل بيانات', score: 'رصد درجة', delete: 'حذف تسجيل', bulk: 'عملية جماعية', settings: 'إعدادات الكشف' };
+function fillSelect(sel, values, keep) {
+  const v = keep ?? sel.value;
+  const all = [...values];
+  if (v && !all.includes(v)) all.push(v);
+  sel.innerHTML = all.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+  if (v) sel.value = v;
+}
+
+function drawLists() {
+  fillSelect($('ctlSemester'), lists.semesters);
+  fillSelect($('ctlYear'), lists.years);
+  updateFullName();
+  if (!isAdmin) return;
+  const chips = (kind, arr) => arr.map((v, i) => `<li><span>${esc(v)}</span><button type="button" data-list="${kind}" data-edit-i="${i}" title="تعديل">✎</button><button type="button" class="danger" data-list="${kind}" data-del-i="${i}" title="حذف">✕</button></li>`).join('')
+    || '<li class="muted">القائمة فارغة</li>';
+  $('semesterList').innerHTML = chips('semesters', lists.semesters);
+  $('yearList').innerHTML = chips('years', lists.years);
+}
+
+async function saveLists(next) {
+  await fb.setDoc(fb.doc(db, 'meta', 'lists'), { semesters: next.semesters, years: next.years, ...stamp() });
+}
+
+function updateFullName() {
+  const f = $('controlForm');
+  if (!f) return;
+  const name = f.elements.name.value.trim();
+  $('ctlFullName').textContent = name ? 'الاسم الكامل للكنترول: ' + [name, f.elements.semester.value, f.elements.year.value].filter(Boolean).join(' – ') : '';
+}
+
+const AUDIT_NAMES = { add: 'إضافة تسجيل', edit: 'تعديل بيانات', score: 'رصد درجة', delete: 'حذف تسجيل', bulk: 'عملية جماعية', settings: 'إعدادات الكشف', lock: 'اعتماد النتيجة', unlock: 'فك الاعتماد' };
 function drawAudit(snap) {
   const out = [];
   snap.forEach(d => {
     const a = d.data();
-    out.push(`<tr><td>${esc(fmtTime(a.at))}</td><td dir="ltr">${esc(a.by)}</td><td>${esc(AUDIT_NAMES[a.action] || a.action)}${a.detail ? '<br><small class="muted">' + esc(a.detail) + '</small>' : ''}</td><td>${esc(a.name)}</td><td>${esc(a.course)}</td><td>${esc(a.from)}</td><td>${esc(a.to)}</td></tr>`);
+    out.push(`<tr><td>${esc(fmtTime(a.at) || '…')}</td><td dir="ltr">${esc(a.by)}</td><td>${esc(AUDIT_NAMES[a.action] || a.action)}${a.detail ? '<br><small class="muted">' + esc(a.detail) + '</small>' : ''}</td><td>${esc(a.name)}</td><td>${esc(a.course)}</td><td>${esc(a.from)}</td><td>${esc(a.to)}</td></tr>`);
   });
   $('auditRows').innerHTML = out.join('') || '<tr><td colspan="7">لا توجد عمليات مسجلة في هذا الكنترول.</td></tr>';
 }
@@ -527,21 +712,37 @@ function adminError(e) {
   C.msg('تعذر تنفيذ العملية: ' + (e.code === 'permission-denied' ? 'لا تملك صلاحية.' : e.message));
 }
 
-async function addControl(name) {
+async function createControl({ name, semester, year, degree, head, members }) {
   name = String(name || '').trim().slice(0, 120);
   if (!name) throw Error('اكتب اسم الكنترول');
-  if (controls.some(c => c.name === name)) throw Error('يوجد كنترول بنفس الاسم');
+  if (!semester || !year) throw Error('اختر الفصل الدراسي والعام الجامعي');
+  if (controls.some(c => c.name === name && c.semester === semester && c.year === year)) throw Error('يوجد كنترول بنفس الاسم والفصل والعام');
   const ref = fb.doc(fb.collection(db, 'controls'));
-  await fb.setDoc(ref, { name, ...stamp() });
+  await fb.setDoc(ref, { name, semester, year, graded: false, locked: false, ...stamp() });
+  const s = { semester, year };
+  if (degree) s.degree = String(degree).trim();
+  if (head) s.head = String(head).trim();
+  if (members) s.members = String(members).split('\n').map(x => x.trim()).filter(Boolean).join('\n');
+  await fb.setDoc(fb.doc(db, 'controls', ref.id, 'meta', 'settings'), { ...s, ...stamp() });
   return ref.id;
 }
 
 async function deleteControl(id) {
   const c = controls.find(x => x.id === id);
   if (!c) return;
-  const rows = await fb.getDocs(fb.query(fb.collection(db, 'controls', id, 'rows'), fb.limit(1)));
-  if (rows.size) throw Error('لا يمكن حذف «' + c.name + '» لأنه يحتوي على تسجيلات. افتحه واحفظ نسخة احتياطية ثم امسح التسجيلات أولًا.');
-  if (!confirm('حذف الكنترول «' + c.name + '» وإلغاء تعيين جميع المستخدمين فيه؟')) return;
+  const rows = await fb.getDocs(fb.collection(db, 'controls', id, 'rows'));
+  const n = rows.size;
+  if (n) {
+    if (!confirm('«' + label(c) + '» يحتوي على ' + n + ' تسجيل.\nهل حفظت نسخة احتياطية منه؟ سيتم حذف الكنترول وكل تسجيلاته نهائيًا.')) return;
+    if (prompt('للتأكيد اكتب كلمة: حذف') !== 'حذف') { C.msg('لم يتم الحذف.'); return; }
+  } else if (!confirm('حذف الكنترول «' + label(c) + '» وإلغاء تعيين جميع المستخدمين فيه؟')) return;
+  if (c.locked) await fb.updateDoc(fb.doc(db, 'controls', id), { locked: false, lockedBy: '', lockedAt: null, ...stamp() });
+  const refs = []; rows.forEach(d => refs.push(d.ref));
+  for (let i = 0; i < refs.length; i += BATCH_LIMIT) {
+    const batch = fb.writeBatch(db);
+    for (const r of refs.slice(i, i + BATCH_LIMIT)) batch.delete(r);
+    await batch.commit();
+  }
   for (const u of usersCache) {
     if (u.email !== me.email && u.controls && u.controls[id]) {
       const next = { ...u.controls }; delete next[id];
@@ -550,7 +751,31 @@ async function deleteControl(id) {
   }
   await fb.deleteDoc(fb.doc(db, 'controls', id, 'meta', 'settings')).catch(() => {});
   await fb.deleteDoc(fb.doc(db, 'controls', id));
-  C.msg('تم حذف الكنترول «' + c.name + '».');
+  C.msg('تم حذف الكنترول «' + label(c) + '»' + (n ? ' و' + n + ' تسجيل' : '') + '.');
+}
+
+function startEdit(id) {
+  const c = controls.find(x => x.id === id);
+  const f = $('controlForm');
+  if (!c) return;
+  editingControl = id;
+  f.elements.name.value = c.name;
+  fillSelect(f.elements.semester, lists.semesters, c.semester);
+  fillSelect(f.elements.year, lists.years, c.year);
+  document.body.classList.add('editing-control');
+  $('ctlSubmit').textContent = 'حفظ تعديل الكنترول';
+  $('ctlCancel').classList.remove('hidden');
+  updateFullName();
+  f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function endEdit() {
+  editingControl = null;
+  $('controlForm').reset();
+  drawLists();
+  document.body.classList.remove('editing-control');
+  $('ctlSubmit').textContent = 'إنشاء كنترول';
+  $('ctlCancel').classList.add('hidden');
+  updateFullName();
 }
 
 function bindUI() {
@@ -561,28 +786,86 @@ function bindUI() {
     fb.signOut(auth);
   };
   $('controlSelect').onchange = e => selectControl(e.target.value);
+  $('lockBtn').onclick = () => setLocked(true);
+  $('unlockBtn').onclick = () => setLocked(false);
 
+  fillSelect($('ctlSemester'), lists.semesters);
+  fillSelect($('ctlYear'), lists.years);
+  $('controlForm').oninput = updateFullName;
+  $('controlForm').onchange = updateFullName;
+  $('ctlCancel').onclick = endEdit;
   $('controlForm').onsubmit = async e => {
     e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
     try {
-      const id = await addControl(e.target.elements.name.value);
-      e.target.reset();
+      if (editingControl) {
+        const name = String(v.name || '').trim().slice(0, 120);
+        if (!name) throw Error('اكتب اسم الكنترول');
+        if (controls.some(c => c.id !== editingControl && c.name === name && c.semester === v.semester && c.year === v.year)) throw Error('يوجد كنترول بنفس الاسم والفصل والعام');
+        await fb.updateDoc(fb.doc(db, 'controls', editingControl), { name, semester: v.semester, year: v.year, ...stamp() });
+        endEdit();
+        C.msg('تم حفظ تعديل الكنترول.');
+        return;
+      }
+      const id = await createControl(v);
+      endEdit();
       C.msg('تم إنشاء الكنترول. حدّد المستخدمين وصلاحياتهم فيه من الجدول أدناه.');
       if (!cid) selectControl(id);
+    } catch (err) { adminError(err); }
+  };
+  $('seedControls').onclick = async () => {
+    const missing = DECREE_CONTROLS.filter(d => !controls.some(c => c.name === d.name && c.semester === DECREE_SEMESTER && c.year === DECREE_YEAR));
+    if (!missing.length) return;
+    if (!confirm('سيتم إنشاء ' + missing.length + ' كنترول للفصل الخريفي 2026/2027 من قرار التشكيل:\n• ' + missing.map(d => d.name).join('\n• ') + '\n\nمع رئيس وأعضاء كل كنترول في بيانات رأس وتذييل الكشف. متابعة؟')) return;
+    try {
+      for (const d of missing) await createControl({ ...d, semester: DECREE_SEMESTER, year: DECREE_YEAR, members: d.members.join('\n') });
+      C.msg('تم إنشاء ' + missing.length + ' كنترول. عيّن المستخدمين وصلاحياتهم في كل كنترول من الجدول أدناه.');
     } catch (err) { adminError(err); }
   };
   $('controlRows').onclick = async e => {
     const d = e.target.dataset;
     try {
       if (d.ctlOpen) { selectControl(d.ctlOpen); $('nav').querySelector('[data-tab="entry"]').click(); }
-      if (d.ctlRename) {
-        const c = controls.find(x => x.id === d.ctlRename);
-        const name = prompt('الاسم الجديد للكنترول', c ? c.name : '');
-        if (name && name.trim()) await fb.setDoc(fb.doc(db, 'controls', d.ctlRename), { name: name.trim().slice(0, 120), ...stamp() });
-      }
+      if (d.ctlEdit) startEdit(d.ctlEdit);
       if (d.ctlDel) await deleteControl(d.ctlDel);
     } catch (err) { adminError(err); }
   };
+
+  const addTo = kind => async e => {
+    e.preventDefault();
+    const v = e.target.elements.v.value.trim();
+    if (!v) return;
+    if (kind === 'years' && !/^\d{4}\/\d{4}$/.test(v)) { C.msg('اكتب العام الجامعي بالصيغة 2028/2029'); return; }
+    if (lists[kind].includes(v)) { C.msg('القيمة موجودة بالفعل'); return; }
+    const next = { ...lists, [kind]: [...lists[kind], v] };
+    if (kind === 'years') next.years.sort();
+    try { await saveLists(next); e.target.reset(); } catch (err) { adminError(err); }
+  };
+  $('semesterForm').onsubmit = addTo('semesters');
+  $('yearForm').onsubmit = addTo('years');
+  const listClick = async e => {
+    const d = e.target.dataset;
+    if (!d.list) return;
+    const kind = d.list, arr = [...lists[kind]];
+    try {
+      if (d.editI !== undefined) {
+        const old = arr[+d.editI];
+        const v = prompt('تعديل القيمة', old);
+        if (!v || !v.trim() || v.trim() === old) return;
+        if (kind === 'years' && !/^\d{4}\/\d{4}$/.test(v.trim())) { C.msg('اكتب العام الجامعي بالصيغة 2028/2029'); return; }
+        arr[+d.editI] = v.trim();
+        await saveLists({ ...lists, [kind]: arr });
+      }
+      if (d.delI !== undefined) {
+        const old = arr[+d.delI];
+        if (!confirm('حذف «' + old + '» من القائمة؟ (لا يؤثر على الكنترولات الموجودة)')) return;
+        arr.splice(+d.delI, 1);
+        await saveLists({ ...lists, [kind]: arr });
+      }
+    } catch (err) { adminError(err); }
+  };
+  $('semesterList').onclick = listClick;
+  $('yearList').onclick = listClick;
 
   $('userForm').onsubmit = async e => {
     e.preventDefault();
@@ -600,7 +883,7 @@ function bindUI() {
       e.target.reset();
       drawUsersTable();
       C.msg(v.type === 'admin' ? 'تم حفظ ' + email + ' كمدير نظام لجميع الكنترولات.'
-        : 'تم حفظ ' + email + ' بصلاحية ' + ROLES[v.role] + ' في ' + (c ? c.name : 'الكنترول') + '.');
+        : 'تم حفظ ' + email + ' بصلاحية ' + ROLES[v.role] + ' في ' + (c ? label(c) : 'الكنترول') + '.');
     } catch (err) { adminError(err); }
   };
   $('userRows').onchange = e => {
