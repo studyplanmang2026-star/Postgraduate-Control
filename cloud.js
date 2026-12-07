@@ -313,7 +313,7 @@ function refreshPerms() {
 function updateControlTitle() {
   const c = current();
   $('auditTitle').textContent = 'سجل التعديلات' + (c ? ' — ' + label(c) : '');
-  document.title = (c ? label(c) + ' | ' : '') + 'كنترول الدراسات العليا';
+  document.title = (c ? label(c) + ' | ' : '') + 'كنترول الدراسات العليا — مشكاة';
 }
 
 function ctlPath(...p) { return ['controls', cid, ...p]; }
