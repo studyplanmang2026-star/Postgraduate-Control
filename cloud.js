@@ -448,6 +448,7 @@ function applySettings(snap) {
   const c = current();
   if (c && c.semester) C.settings.semester = c.semester;
   if (c && c.year) C.settings.year = c.year;
+  C.settings.dean = C.settings.vice; // عميد المعهد هو نفسه وكيل المعهد في كل الكنترولات
   const ae = document.activeElement;
   if (!(ae && ae.dataset && ae.dataset.setting)) C.setFields();
 }
@@ -634,7 +635,7 @@ function afterSetFields() {
   const c = current();
   for (const el of $('settingFields').querySelectorAll('[data-setting]')) {
     const fixed = (el.dataset.setting === 'semester' && c && c.semester) || (el.dataset.setting === 'year' && c && c.year);
-    el.disabled = ro || !!fixed;
+    el.disabled = ro || !!fixed || el.dataset.setting === 'dean'; // العميد يتبع خانة الوكيل
     if (fixed) el.title = 'يتبع بيانات الكنترول؛ يُعدَّل من تبويب «المستخدمون والكنترولات».';
   }
 }
